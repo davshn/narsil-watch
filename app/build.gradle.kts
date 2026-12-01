@@ -53,4 +53,12 @@ dependencies {
     implementation(libs.androidx.work)
 
     testImplementation(libs.junit)
+
+    constraints {
+        add("androidLintTool", libs.guava)
+        add("androidLintTool", libs.commons.lang3)
+        add("androidLintTool", libs.httpclient)
+        add("androidLintTool", libs.bouncycastle.bcprov)
+        add("androidLintTool", libs.bouncycastle.bcpkix)
+    }
 }
