@@ -2,6 +2,7 @@ package tech.davshn.narsilwatch.data
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
@@ -41,8 +42,11 @@ object KeyVault {
         }
     }
 
+    @Synchronized
     private fun guarded(block: () -> String?): String? = try {
         block()
+    } catch (_: IOException) {
+        null
     } catch (_: GeneralSecurityException) {
         null
     } catch (_: ProviderException) {

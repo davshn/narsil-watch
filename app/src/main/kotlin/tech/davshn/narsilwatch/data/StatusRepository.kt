@@ -23,30 +23,42 @@ class StatusRepository(context: Context) {
         set(value) = prefs.edit().putString(TOPIC, value.trim()).apply()
 
     // Kept wrapped by the watch's keystore (KeyVault); a key an older version
-    // left in the clear is wrapped the first time it is read.
+    // left in the clear is wrapped the first time it is read. Empty when
+    // there is none, or when the keystore no longer opens it.
     var key: String
-        get() {
+        get() = synchronized(LOCK) {
             val stored = prefs.getString(KEY, "").orEmpty()
-            if (stored.isEmpty()) return ""
-            if (!stored.startsWith(KeyVault.PREFIX)) {
-                key = stored
-                return stored
+            when {
+                stored.isEmpty() -> ""
+                !stored.startsWith(KeyVault.PREFIX) -> {
+                    KeyVault.wrap(stored)?.let { store(it, stored) }
+                    stored
+                }
+                opened?.first == stored -> opened?.second.orEmpty()
+                else -> KeyVault.unwrap(stored)?.also { opened = stored to it }.orEmpty()
             }
-            opened?.takeIf { it.first == stored }?.let { return it.second }
-            val plain = KeyVault.unwrap(stored).orEmpty()
-            opened = stored to plain
-            return plain
         }
-        set(value) {
+        set(value) = synchronized(LOCK) {
             val plain = value.trim()
-            val wrapped = if (plain.isEmpty()) null else KeyVault.wrap(plain)
-            if (wrapped == null) {
+            if (plain.isEmpty()) {
                 prefs.edit().remove(KEY).apply()
             } else {
-                opened = wrapped to plain
-                prefs.edit().putString(KEY, wrapped).apply()
+                // a key the keystore refuses to wrap is kept as a bare
+                // prefix: unreadable, so the watch still asks for it
+                store(KeyVault.wrap(plain) ?: KeyVault.PREFIX, plain)
             }
         }
+
+    private fun store(wrapped: String, plain: String) {
+        if (wrapped != KeyVault.PREFIX) opened = wrapped to plain
+        prefs.edit().putString(KEY, wrapped).apply()
+    }
+
+    // What the parser opens the state with: null only when the watch has no
+    // key at all. A key it cannot read stays a key, one that opens nothing,
+    // so a state in the clear is still refused.
+    private val sealKey: String?
+        get() = if (prefs.getString(KEY, "").orEmpty().isEmpty()) null else key
 
     val isConfigured: Boolean get() = topic.isNotEmpty()
 
@@ -55,7 +67,7 @@ class StatusRepository(context: Context) {
         get() = topic.removeSuffix(STATUS_SUFFIX) + STATUS_SUFFIX
 
     // The last state read, and when the watch last asked (ms).
-    fun cached(): NarsilState? = (StatusParser.parse(prefs.getString(RAW, "").orEmpty(), key.ifEmpty { null }) as? StatusResult.Ok)?.state
+    fun cached(): NarsilState? = (StatusParser.parse(prefs.getString(RAW, "").orEmpty(), sealKey) as? StatusResult.Ok)?.state
 
     val checkedAt: Long get() = prefs.getLong(CHECKED_AT, 0)
 
@@ -72,7 +84,7 @@ class StatusRepository(context: Context) {
         } catch (_: IOException) {
             null
         } ?: return@withContext cached()?.let { StatusResult.Ok(it) } ?: StatusResult.Empty
-        val result = StatusParser.parse(lines, key.ifEmpty { null })
+        val result = StatusParser.parse(lines, sealKey)
         prefs.edit().putLong(CHECKED_AT, System.currentTimeMillis()).apply()
         if (result is StatusResult.Ok) {
             prefs.edit().putString(RAW, lines).apply()
@@ -134,6 +146,8 @@ class StatusRepository(context: Context) {
     private companion object {
         const val NTFY = "https://ntfy.sh"
         const val STATUS_SUFFIX = "-estado"
+
+        val LOCK = Any()
 
         // the stored key and what it opens to, so the keystore is asked once
         @Volatile
