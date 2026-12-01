@@ -13,7 +13,8 @@ sealed interface StatusResult {
     // the topic holds no state yet, or only noise
     data object Empty : StatusResult
 
-    // sealed, and the watch has no key or the wrong one
+    // sealed, and the watch has no key or the wrong one; or in the clear,
+    // and the watch has a key
     data object NeedsKey : StatusResult
 }
 
@@ -34,6 +35,9 @@ object StatusParser {
             // what goes inside the seal is { message } (sealedPayload)
             objectOf(inside)?.get("message")?.jsonPrimitive?.content ?: return StatusResult.Empty
         } else {
+            // with a key, only what the key sealed counts: anyone who knows
+            // the topic can write on it in the clear
+            if (key != null) return StatusResult.NeedsKey
             message
         }
         return try {

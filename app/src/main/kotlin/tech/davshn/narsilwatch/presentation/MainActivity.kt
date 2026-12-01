@@ -1,6 +1,5 @@
 package tech.davshn.narsilwatch.presentation
 
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -95,7 +94,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repo = StatusRepository(this)
-        setupFrom(intent, repo)
         setContent {
             val palette = if (isDayNow) Palette.DAY else Palette.NIGHT
             CompositionLocalProvider(LocalPalette provides palette) {
@@ -110,15 +108,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isDayNow = isDay(LocalTime.now().hour)
-    }
-
-    // Setup from the PC, without typing on the watch:
-    // adb shell am start -n tech.davshn.narsilwatch/.presentation.MainActivity --es topic narsil-... --es key ...
-    private fun setupFrom(intent: Intent?, repo: StatusRepository) {
-        val topic = intent?.getStringExtra("topic") ?: return
-        repo.topic = topic
-        intent.getStringExtra("key")?.let { repo.key = it }
-        Refresh.now(this)
     }
 }
 
@@ -137,7 +126,7 @@ private fun NarsilScreen(repo: StatusRepository, day: Boolean) {
             val result = repo.refresh()
             problem = when (result) {
                 is StatusResult.Ok -> null
-                StatusResult.NeedsKey -> "El estado va sellado: falta la clave o no es la de /narsil movil clave."
+                StatusResult.NeedsKey -> "La clave del reloj y la de /narsil movil clave no coinciden: una falta o es distinta."
                 StatusResult.Empty -> "Aún no hay estado: Narsil lo publica cuando escribes lejos del PC."
             }
             state = repo.cached()
