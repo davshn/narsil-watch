@@ -90,8 +90,12 @@ The watch needs your topic and, if you use one, your key. In Claude Code, `/nars
 - send them from the computer:
 
 ```
-adb shell am start -n tech.davshn.narsilwatch/.presentation.MainActivity --es topic narsil-... --es key ...
+adb shell am start -n tech.davshn.narsilwatch/.presentation.SetupActivity --es topic narsil-... --es key ...
 ```
+
+Only `adb` can set the watch up this way: other apps on the watch cannot. The key stays in your computer's shell history, so clear it there if that matters to you.
+
+Once the watch is set up, turn wireless debugging off: whoever can reach the watch over `adb` can change its settings.
 
 ## Supported systems
 
@@ -114,9 +118,9 @@ The watch app is one of several pieces. Each one installs on its own:
 
 ## Security
 
-- The topic and the key are kept in the app's private storage on the watch, and the watch only reads the topic: it never publishes on it.
-- No Claude token or account reaches the watch. It only talks to ntfy.sh, for the state, and to the [narsil-pet](https://github.com/davshn/narsil-pet) repository on GitHub, for Narsil's drawings.
-- Without a key, anyone who knows your topic's name can read it. Use `/narsil movil clave` if that matters to you.
+- The topic and the key are kept in the app's private storage on the watch, the key encrypted with a key of the watch's own keystore, and neither is part of backups or transfers to another watch. The watch only reads the topic: it never publishes on it.
+- No Claude token or account reaches the watch. It only talks to ntfy.sh, for the state, and to the `main` branch of the [narsil-pet](https://github.com/davshn/narsil-pet) repository on GitHub, for Narsil's drawings.
+- Without a key, anyone who knows your topic's name can read it and write a false state on it. Use `/narsil movil clave` if that matters to you: a watch with a key shows only the state sealed with it.
 
 ## Development
 

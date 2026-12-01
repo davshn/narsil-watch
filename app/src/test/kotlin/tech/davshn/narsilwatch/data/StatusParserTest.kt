@@ -48,6 +48,12 @@ class StatusParserTest {
     }
 
     @Test
+    fun `a watch with a key refuses a state in the clear`() {
+        val key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8" // gitleaks:allow (fixed test key)
+        assertEquals(StatusResult.NeedsKey, StatusParser.parse(ntfyLine(state), key = key))
+    }
+
+    @Test
     fun `an empty topic or noise is no state yet`() {
         assertEquals(StatusResult.Empty, StatusParser.parse("", key = null))
         assertEquals(StatusResult.Empty, StatusParser.parse(ntfyLine("hola"), key = null))

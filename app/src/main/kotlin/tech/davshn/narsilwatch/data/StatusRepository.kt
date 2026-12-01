@@ -22,9 +22,43 @@ class StatusRepository(context: Context) {
         get() = prefs.getString(TOPIC, "").orEmpty()
         set(value) = prefs.edit().putString(TOPIC, value.trim()).apply()
 
+    // Kept wrapped by the watch's keystore (KeyVault); a key an older version
+    // left in the clear is wrapped the first time it is read. Empty when
+    // there is none, or when the keystore no longer opens it.
     var key: String
-        get() = prefs.getString(KEY, "").orEmpty()
-        set(value) = prefs.edit().putString(KEY, value.trim()).apply()
+        get() = synchronized(LOCK) {
+            val stored = prefs.getString(KEY, "").orEmpty()
+            when {
+                stored.isEmpty() -> ""
+                !stored.startsWith(KeyVault.PREFIX) -> {
+                    KeyVault.wrap(stored)?.let { store(it, stored) }
+                    stored
+                }
+                opened?.first == stored -> opened?.second.orEmpty()
+                else -> KeyVault.unwrap(stored)?.also { opened = stored to it }.orEmpty()
+            }
+        }
+        set(value) = synchronized(LOCK) {
+            val plain = value.trim()
+            if (plain.isEmpty()) {
+                prefs.edit().remove(KEY).apply()
+            } else {
+                // a key the keystore refuses to wrap is kept as a bare
+                // prefix: unreadable, so the watch still asks for it
+                store(KeyVault.wrap(plain) ?: KeyVault.PREFIX, plain)
+            }
+        }
+
+    private fun store(wrapped: String, plain: String) {
+        if (wrapped != KeyVault.PREFIX) opened = wrapped to plain
+        prefs.edit().putString(KEY, wrapped).apply()
+    }
+
+    // What the parser opens the state with: null only when the watch has no
+    // key at all. A key it cannot read stays a key, one that opens nothing,
+    // so a state in the clear is still refused.
+    private val sealKey: String?
+        get() = if (prefs.getString(KEY, "").orEmpty().isEmpty()) null else key
 
     val isConfigured: Boolean get() = topic.isNotEmpty()
 
@@ -33,7 +67,7 @@ class StatusRepository(context: Context) {
         get() = topic.removeSuffix(STATUS_SUFFIX) + STATUS_SUFFIX
 
     // The last state read, and when the watch last asked (ms).
-    fun cached(): NarsilState? = (StatusParser.parse(prefs.getString(RAW, "").orEmpty(), key.ifEmpty { null }) as? StatusResult.Ok)?.state
+    fun cached(): NarsilState? = (StatusParser.parse(prefs.getString(RAW, "").orEmpty(), sealKey) as? StatusResult.Ok)?.state
 
     val checkedAt: Long get() = prefs.getLong(CHECKED_AT, 0)
 
@@ -50,7 +84,7 @@ class StatusRepository(context: Context) {
         } catch (_: IOException) {
             null
         } ?: return@withContext cached()?.let { StatusResult.Ok(it) } ?: StatusResult.Empty
-        val result = StatusParser.parse(lines, key.ifEmpty { null })
+        val result = StatusParser.parse(lines, sealKey)
         prefs.edit().putLong(CHECKED_AT, System.currentTimeMillis()).apply()
         if (result is StatusResult.Ok) {
             prefs.edit().putString(RAW, lines).apply()
@@ -59,11 +93,11 @@ class StatusRepository(context: Context) {
         result
     }
 
-    // Narsil's art, only from the repository that publishes it: whoever knows
+    // Narsil's art, only the drawings her repository publishes: whoever knows
     // an unsealed topic could write to it. Both drawings, dark and light, so
     // the watch turns at 6 and 18 with no network.
     private fun fetchArt(url: String) {
-        if (!url.startsWith(ART_ORIGIN)) return
+        if (!Art.isNarsilUrl(url)) return
         for (day in listOf(false, true)) {
             val variant = artVariant(url, day)
             val urlKey = if (day) ART_URL_DAY else ART_URL_NIGHT
@@ -73,6 +107,7 @@ class StatusRepository(context: Context) {
             } catch (_: IOException) {
                 null
             } ?: continue
+            if (!Art.isDrawing(bytes)) continue
             artFile(day).writeBytes(bytes)
             prefs.edit().putString(urlKey, variant).apply()
         }
@@ -85,6 +120,7 @@ class StatusRepository(context: Context) {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = TIMEOUT
         conn.readTimeout = TIMEOUT
+        conn.instanceFollowRedirects = false
         return try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
             conn.inputStream.use { input ->
@@ -110,7 +146,12 @@ class StatusRepository(context: Context) {
     private companion object {
         const val NTFY = "https://ntfy.sh"
         const val STATUS_SUFFIX = "-estado"
-        const val ART_ORIGIN = "https://raw.githubusercontent.com/davshn/narsil-pet/"
+
+        val LOCK = Any()
+
+        // the stored key and what it opens to, so the keystore is asked once
+        @Volatile
+        var opened: Pair<String, String>? = null
         const val TIMEOUT = 10_000
         const val MAX_STATE = 64 * 1024
         const val MAX_ART = 256 * 1024
