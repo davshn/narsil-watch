@@ -22,6 +22,7 @@ import tech.davshn.narsilwatch.data.StatusRepository
 import tech.davshn.narsilwatch.domain.Limit
 import tech.davshn.narsilwatch.domain.NarsilState
 import tech.davshn.narsilwatch.domain.Palette
+import tech.davshn.narsilwatch.domain.STALE_MS
 import tech.davshn.narsilwatch.domain.ageLabel
 import tech.davshn.narsilwatch.domain.isDay
 import tech.davshn.narsilwatch.domain.needsYou
@@ -37,7 +38,7 @@ class NarsilTileService : TileService() {
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> =
         SuspendToFutureAdapter.launchFuture {
-            if (System.currentTimeMillis() - repo.checkedAt > STALE_MS) Refresh.now(this@NarsilTileService)
+            if (repo.needsRefresh(System.currentTimeMillis())) Refresh.now(this@NarsilTileService)
             val state = repo.cached()
             TileBuilders.Tile.Builder()
                 .setResourcesVersion(resourcesVersion())
@@ -96,7 +97,7 @@ class NarsilTileService : TileService() {
             .addContent(text(limitLine(fiveHour, "5 h"), 13f, fiveHour?.let { parseColor(it.color) } ?: palette.dim, bold = true))
             .addContent(text(limitLine(week, "sem"), 11f, week?.let { parseColor(it.color) } ?: palette.dim))
             .addContent(text(fleetLine(state), 11f, fleetColor(state)))
-            .addContent(text(state?.let { ageLabel(it.at, System.currentTimeMillis() / 1000) } ?: "configúrame", 9f, palette.dim))
+            .addContent(text(state?.let { ageLabel(it.at, System.currentTimeMillis() / 1000) } ?: if (repo.isConfigured) "sin estado aún" else "configúrame", 9f, palette.dim))
             .build()
 
         val inner = LayoutElementBuilders.Box.Builder()
@@ -192,6 +193,5 @@ class NarsilTileService : TileService() {
         const val RING = 7f
         const val RING_INNER = 5f
         const val GAP = 3f
-        const val STALE_MS = 15 * 60_000L
     }
 }

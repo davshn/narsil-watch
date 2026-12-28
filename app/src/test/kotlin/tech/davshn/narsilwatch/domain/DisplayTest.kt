@@ -19,6 +19,16 @@ class DisplayTest {
     }
 
     @Test
+    fun `asks again only when the last reading is old`() {
+        val now = 1_763_900_000_000L
+        assertEquals("never asked", true, isStale(0, now))
+        assertEquals("just asked", false, isStale(now, now))
+        assertEquals("at the limit", false, isStale(now - STALE_MS, now))
+        assertEquals("past it", true, isStale(now - STALE_MS - 1, now))
+        assertEquals("the clock moved back", true, isStale(now + 1, now))
+    }
+
+    @Test
     fun `says how old the state is`() {
         assertEquals("ahora", ageLabel(at = 1000, nowSeconds = 1030))
         assertEquals("hace 12 min", ageLabel(at = 1000, nowSeconds = 1000 + 12 * 60))
@@ -32,6 +42,7 @@ class DisplayTest {
         assertEquals("reinicia en 45 min", resetLabel(45 * 60L, nowSeconds = 0))
         assertEquals("reinicia en 2 h 05 min", resetLabel(2 * 3600L + 5 * 60, nowSeconds = 0))
         assertEquals("reinicia en 3 d 4 h", resetLabel(3 * 86400L + 4 * 3600, nowSeconds = 0))
+        assertEquals("reinicia en menos de 1 min", resetLabel(59, nowSeconds = 0))
         assertEquals("reiniciado", resetLabel(10, nowSeconds = 20))
     }
 
@@ -46,6 +57,8 @@ class DisplayTest {
     fun `reads a level color, and falls back to dim on noise`() {
         assertEquals(0xFF22B573.toInt(), parseColor("#22B573"))
         assertEquals(0xFF9A98AD.toInt(), parseColor("rojo"))
+        assertEquals("signed", 0xFF9A98AD.toInt(), parseColor("#-2B573"))
+        assertEquals("signed", 0xFF9A98AD.toInt(), parseColor("#+2B573"))
     }
 
     @Test

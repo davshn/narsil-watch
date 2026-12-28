@@ -54,6 +54,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import java.time.LocalTime
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import tech.davshn.narsilwatch.R
 import tech.davshn.narsilwatch.data.StatusRepository
@@ -120,14 +121,20 @@ private fun NarsilScreen(repo: StatusRepository, day: Boolean) {
     var isLoading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var reading by remember { mutableStateOf<Job?>(null) }
+
+    // A new reading replaces the one under way: after a change of topic, that
+    // one is about the old topic.
     fun refresh() {
+        reading?.cancel()
         isLoading = true
-        scope.launch {
+        reading = scope.launch {
             val result = repo.refresh()
             problem = when (result) {
                 is StatusResult.Ok -> null
                 StatusResult.NeedsKey -> "La clave del reloj y la de /narsil movil clave no coinciden: una falta o es distinta."
                 StatusResult.Empty -> "Aún no hay estado: Narsil lo publica cuando escribes lejos del PC."
+                StatusResult.Unreachable -> "No se pudo leer ntfy.sh. Revisa la conexión del reloj e inténtalo otra vez."
             }
             state = repo.cached()
             art = repo.art(day)
@@ -140,6 +147,8 @@ private fun NarsilScreen(repo: StatusRepository, day: Boolean) {
 
     if (isSetup) {
         SetupScreen(repo) {
+            state = repo.cached()
+            problem = null
             isSetup = false
         }
         return
@@ -172,7 +181,7 @@ private fun NarsilScreen(repo: StatusRepository, day: Boolean) {
                 )
             }
             item {
-                Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { refresh() }, enabled = !isLoading, modifier = Modifier.fillMaxWidth()) {
                     Text(if (isLoading) "Leyendo…" else "Actualizar")
                 }
             }
@@ -251,6 +260,7 @@ private fun Note(text: String) {
 private fun SetupScreen(repo: StatusRepository, onDone: () -> Unit) {
     val topic = rememberTextFieldState(repo.topic)
     val key = rememberTextFieldState(repo.key)
+    val isKeyLost = remember { repo.isKeyLost }
     val listState = rememberScalingLazyListState()
     ScreenScaffold(scrollState = listState) { padding ->
         ScalingLazyColumn(
@@ -264,6 +274,9 @@ private fun SetupScreen(repo: StatusRepository, onDone: () -> Unit) {
             item { Field(topic, "narsil-…") }
             item { Text("La clave, si usas /narsil movil clave", color = Dim, fontSize = 11.sp, textAlign = TextAlign.Center) }
             item { Field(key, "opcional") }
+            if (isKeyLost) {
+                item { Note("El reloj ya no puede abrir la clave guardada: escríbela otra vez. Si guardas sin clave, aceptará el estado sin sellar.") }
+            }
             item {
                 Button(
                     onClick = {
