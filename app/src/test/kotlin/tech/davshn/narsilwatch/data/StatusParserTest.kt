@@ -54,6 +54,21 @@ class StatusParserTest {
     }
 
     @Test
+    fun `a message that is not plain text is noise, not a crash`() {
+        val noise = listOf(
+            """{"event":{"a":1},"message":"x"}""",
+            """{"event":["message"],"message":"x"}""",
+            """{"event":"message","message":{"a":1}}""",
+            """{"event":"message","message":[1]}""",
+            """{"event":"message","message":null}""",
+            """{"event":"message"}""",
+            "[1,2]",
+            "not json",
+        )
+        noise.forEach { assertEquals(it, StatusResult.Empty, StatusParser.parse(it, key = null)) }
+    }
+
+    @Test
     fun `an empty topic or noise is no state yet`() {
         assertEquals(StatusResult.Empty, StatusParser.parse("", key = null))
         assertEquals(StatusResult.Empty, StatusParser.parse(ntfyLine("hola"), key = null))

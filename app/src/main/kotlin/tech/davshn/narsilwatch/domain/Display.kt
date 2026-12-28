@@ -51,13 +51,21 @@ fun statusColor(status: String): Int = STATUS_COLORS[status] ?: STATUS_COLORS.ge
 // A #RRGGBB color as the PC sends it; dim for anything else.
 fun parseColor(hex: String): Int {
     val digits = hex.removePrefix("#")
-    if (digits.length != 6) return Palette.NIGHT.dim
+    // toLongOrNull alone would take a sign
+    if (digits.length != 6 || !digits[0].isLetterOrDigit()) return Palette.NIGHT.dim
     val rgb = digits.toLongOrNull(16) ?: return Palette.NIGHT.dim
     return (0xFF000000L or rgb).toInt()
 }
 
 // The conversations waiting on you: a question, a plan or a permission.
 fun needsYou(sessions: List<Session>): Int = sessions.count { it.status == "waiting" }
+
+// How old a reading may be before the tile asks for another, in ms.
+const val STALE_MS = 15 * 60_000L
+
+// A reading from the future means the watch's clock moved back: ask again
+// rather than wait for the clock to catch up.
+fun isStale(checkedAtMs: Long, nowMs: Long): Boolean = nowMs - checkedAtMs !in 0..STALE_MS
 
 // How old the state is: the PC publishes only while you are away.
 fun ageLabel(at: Long, nowSeconds: Long): String {
@@ -75,6 +83,7 @@ fun resetLabel(resetsAt: Long?, nowSeconds: Long): String {
     if (resetsAt <= nowSeconds) return "reiniciado"
     val minutes = (resetsAt - nowSeconds) / 60
     return when {
+        minutes < 1 -> "reinicia en menos de 1 min"
         minutes < 60 -> "reinicia en $minutes min"
         minutes < 24 * 60 -> "reinicia en ${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
         else -> "reinicia en ${minutes / (24 * 60)} d ${(minutes % (24 * 60)) / 60} h"
